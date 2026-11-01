@@ -7,15 +7,25 @@ const axiosClient = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 15000,
+  timeout: 60000,
 });
 
 axiosClient.interceptors.response.use(
   (response) => response.data,
   (error) => {
     console.error('API Call Error:', error.response || error.message);
+    let message = error.response?.data?.message;
+    if (!message) {
+      if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
+        message = 'The server is waking up from idle. Please tap Retry Connection.';
+      } else if (!error.response) {
+        message = 'Unable to connect to the server. Please tap Retry Connection.';
+      } else {
+        message = 'An unexpected server error occurred';
+      }
+    }
     const customError = {
-      message: error.response?.data?.message || 'An unexpected server error occurred',
+      message,
       status: error.response?.status || 500,
     };
     return Promise.reject(customError);
