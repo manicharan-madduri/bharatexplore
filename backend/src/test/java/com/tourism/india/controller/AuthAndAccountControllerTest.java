@@ -195,6 +195,7 @@ class AuthAndAccountControllerTest {
     @Test
     void testForgotPassword_DeletesExistingTokenAndSavesNewToken() {
         User user = new User("traveler", "traveler@example.com", "hashed", null, Role.USER);
+        user.setId(42L);
         ForgotPasswordRequest req = new ForgotPasswordRequest();
         req.setEmail("traveler@example.com");
 
@@ -204,10 +205,11 @@ class AuthAndAccountControllerTest {
         ResponseEntity<ApiResponse<Void>> result = authController.forgotPassword(req);
 
         assertEquals(HttpStatus.OK, result.getStatusCode());
-        verify(tokenRepository).deleteByUser(user);
+        verify(tokenRepository).deleteByUserId(42L);
         ArgumentCaptor<PasswordResetToken> captor = ArgumentCaptor.forClass(PasswordResetToken.class);
         verify(tokenRepository).save(captor.capture());
         assertEquals(user, captor.getValue().getUser());
+        assertEquals(42L, captor.getValue().getUserId());
     }
 
     @Test
@@ -438,64 +440,52 @@ class AuthAndAccountControllerTest {
     }
 
     @Test
-    void testDatabaseStartupValidator_EnforcesNonRootSslAndValidateDdlInProd_WhilePreservingLocalDev() {
+    void testDatabaseStartupValidator_EnforcesCloudTlsMongoUriInProd_WhilePreservingLocalDev() {
         com.tourism.india.config.DatabaseStartupValidator validator =
                 new com.tourism.india.config.DatabaseStartupValidator();
 
         org.springframework.mock.env.MockEnvironment devEnv = new org.springframework.mock.env.MockEnvironment();
         devEnv.setActiveProfiles("dev");
         ReflectionTestUtils.setField(validator, "environment", devEnv);
-        ReflectionTestUtils.setField(validator, "datasourceUrl", "jdbc:mysql://localhost:3306/tourismdb?useSSL=false");
-        ReflectionTestUtils.setField(validator, "datasourceUsername", "local_dev_user");
-        ReflectionTestUtils.setField(validator, "datasourcePassword", "local_dev_pass");
-        ReflectionTestUtils.setField(validator, "ddlAuto", "update");
+        ReflectionTestUtils.setField(validator, "mongoUri", "mongodb://localhost:27017/bharatexplore");
 
-        // Local dev profile allows update and useSSL=false
+        // Local dev profile allows local mongodb:// URI
         assertDoesNotThrow(validator::validateConfiguration);
 
-        // Destructive create / create-drop modes are rejected even in dev
-        ReflectionTestUtils.setField(validator, "ddlAuto", "create-drop");
+        // Blank or invalid URI scheme is rejected even in dev
+        ReflectionTestUtils.setField(validator, "mongoUri", "");
         assertThrows(IllegalStateException.class, validator::validateConfiguration);
-        ReflectionTestUtils.setField(validator, "ddlAuto", "create");
+        ReflectionTestUtils.setField(validator, "mongoUri", "jdbc:mysql://localhost:3306/tourismdb");
         assertThrows(IllegalStateException.class, validator::validateConfiguration);
 
         // Switch to production profile
         org.springframework.mock.env.MockEnvironment prodEnv = new org.springframework.mock.env.MockEnvironment();
         prodEnv.setActiveProfiles("prod");
         ReflectionTestUtils.setField(validator, "environment", prodEnv);
-        ReflectionTestUtils.setField(validator, "datasourceUrl", "jdbc:mysql://db.example.internal:3306/tourismdb?useSSL=true&requireSSL=true");
-        ReflectionTestUtils.setField(validator, "datasourceUsername", "bharatexplore_app");
-        ReflectionTestUtils.setField(validator, "datasourcePassword", "strong-prod-placeholder-pass");
-        ReflectionTestUtils.setField(validator, "ddlAuto", "validate");
+        ReflectionTestUtils.setField(validator, "mongoUri", "mongodb+srv://app_user:placeholder@cluster0.example.mongodb.net/bharatexplore?retryWrites=true&w=majority");
 
-        // Valid production configuration passes
+        // Valid cloud production configuration passes
         assertDoesNotThrow(validator::validateConfiguration);
 
-        // Production rejects missing/blank username or password
-        ReflectionTestUtils.setField(validator, "datasourceUsername", "");
+        // Production rejects missing/blank URI
+        ReflectionTestUtils.setField(validator, "mongoUri", "   ");
         assertThrows(IllegalStateException.class, validator::validateConfiguration);
-        ReflectionTestUtils.setField(validator, "datasourceUsername", "bharatexplore_app");
-        ReflectionTestUtils.setField(validator, "datasourcePassword", "   ");
-        assertThrows(IllegalStateException.class, validator::validateConfiguration);
-        ReflectionTestUtils.setField(validator, "datasourcePassword", "strong-prod-placeholder-pass");
 
-        // Production rejects MySQL 'root' account
-        ReflectionTestUtils.setField(validator, "datasourceUsername", "root");
+        // Production rejects localhost/127.0.0.1 MongoDB URI
+        ReflectionTestUtils.setField(validator, "mongoUri", "mongodb://localhost:27017/bharatexplore");
         assertThrows(IllegalStateException.class, validator::validateConfiguration);
-        ReflectionTestUtils.setField(validator, "datasourceUsername", "bharatexplore_app");
-
-        // Production rejects useSSL=false in JDBC URL
-        ReflectionTestUtils.setField(validator, "datasourceUrl", "jdbc:mysql://db.example.internal:3306/tourismdb?useSSL=false");
+        ReflectionTestUtils.setField(validator, "mongoUri", "mongodb://127.0.0.1:27017/bharatexplore");
         assertThrows(IllegalStateException.class, validator::validateConfiguration);
-        ReflectionTestUtils.setField(validator, "datasourceUrl", "jdbc:mysql://db.example.internal:3306/tourismdb?useSSL=true&requireSSL=true");
 
-        // Production rejects ddl-auto=update
-        ReflectionTestUtils.setField(validator, "ddlAuto", "update");
+        // Production rejects tls=false or ssl=false in URI
+        ReflectionTestUtils.setField(validator, "mongoUri", "mongodb+srv://app_user:placeholder@cluster0.example.mongodb.net/bharatexplore?tls=false");
+        assertThrows(IllegalStateException.class, validator::validateConfiguration);
+        ReflectionTestUtils.setField(validator, "mongoUri", "mongodb+srv://app_user:placeholder@cluster0.example.mongodb.net/bharatexplore?ssl=false");
         assertThrows(IllegalStateException.class, validator::validateConfiguration);
     }
 
     @Test
-    void testApplicationYaml_ProdProfileDoesNotFallBackToDevCredentialsAndUsesValidateDdl() throws Exception {
+    void testApplicationYaml_ProdProfileDoesNotFallBackToDevCredentialsAndRequiresMongoUri() throws Exception {
         org.springframework.boot.env.YamlPropertySourceLoader loader =
                 new org.springframework.boot.env.YamlPropertySourceLoader();
         org.springframework.core.io.ClassPathResource resource =
@@ -504,7 +494,6 @@ class AuthAndAccountControllerTest {
 
         assertEquals(3, sources.size(), "application.yml should contain base, dev, and prod profile documents");
 
-        org.springframework.core.env.PropertySource<?> baseDoc = sources.get(0);
         org.springframework.core.env.PropertySource<?> devDoc = sources.get(1);
         org.springframework.core.env.PropertySource<?> prodDoc = sources.get(2);
 
@@ -513,24 +502,12 @@ class AuthAndAccountControllerTest {
         assertTrue(String.valueOf(prodDoc.getProperty("spring.config.activate.on-profile")).contains("prod"));
         assertNull(prodDoc.getProperty("spring.config.import"), "Prod profile must never import application-local.yml");
 
-        // Verify tracked application.yml has no hardcoded credentials or JWT signing keys in base, dev, or prod documents
+        // Verify tracked application.yml has no hardcoded MongoDB URIs/credentials or JWT signing keys in base, dev, or prod documents
         for (org.springframework.core.env.PropertySource<?> doc : sources) {
-            assertEquals("${SPRING_DATASOURCE_USERNAME:${DB_USERNAME:}}", String.valueOf(doc.getProperty("spring.datasource.username")));
-            assertEquals("${SPRING_DATASOURCE_PASSWORD:${DB_PASSWORD:}}", String.valueOf(doc.getProperty("spring.datasource.password")));
+            assertEquals("${SPRING_DATA_MONGODB_URI:${MONGODB_URI:}}", String.valueOf(doc.getProperty("spring.data.mongodb.uri")));
             assertEquals("${JWT_SECRET_KEY:}", String.valueOf(doc.getProperty("application.security.jwt.secret-key")));
         }
 
-        // Verify prod document does NOT fall back to 'root' for username or password
-        String prodUsernameExpr = String.valueOf(prodDoc.getProperty("spring.datasource.username"));
-        String prodPasswordExpr = String.valueOf(prodDoc.getProperty("spring.datasource.password"));
-        assertFalse(prodUsernameExpr.contains("root"), "Prod datasource username must not fall back to root");
-        assertFalse(prodPasswordExpr.contains("root"), "Prod datasource password must not fall back to root");
-
-        // Verify prod document enables SSL by default and enforces validate ddl-auto
-        String prodUrlExpr = String.valueOf(prodDoc.getProperty("spring.datasource.url"));
-        assertTrue(prodUrlExpr.contains("useSSL=${DB_USE_SSL:true}"));
-        assertTrue(prodUrlExpr.contains("requireSSL=${DB_REQUIRE_SSL:true}"));
-        assertEquals("${SPRING_JPA_DDL_AUTO:validate}", String.valueOf(prodDoc.getProperty("spring.jpa.hibernate.ddl-auto")));
         assertEquals(Boolean.FALSE, prodDoc.getProperty("application.security.password-reset.log-link-in-dev"));
 
         // Verify full Spring Boot ConfigData resolution for 'prod' and 'production' profiles never imports application-local.yml
@@ -539,10 +516,8 @@ class AuthAndAccountControllerTest {
             resolvedProdEnv.setActiveProfiles(profile);
             org.springframework.boot.context.config.ConfigDataEnvironmentPostProcessor.applyTo(resolvedProdEnv);
 
-            assertEquals("", resolvedProdEnv.getProperty("spring.datasource.username", ""),
-                    "Profile '" + profile + "' must not fall back to local dev database username");
-            assertEquals("", resolvedProdEnv.getProperty("spring.datasource.password", ""),
-                    "Profile '" + profile + "' must not fall back to local dev database password");
+            assertEquals("", resolvedProdEnv.getProperty("spring.data.mongodb.uri", ""),
+                    "Profile '" + profile + "' must not fall back to local dev MongoDB URI");
             assertEquals("", resolvedProdEnv.getProperty("application.security.jwt.secret-key", ""),
                     "Profile '" + profile + "' must not fall back to local dev JWT secret key");
 
@@ -550,10 +525,7 @@ class AuthAndAccountControllerTest {
             com.tourism.india.config.DatabaseStartupValidator dbValidator =
                     new com.tourism.india.config.DatabaseStartupValidator();
             ReflectionTestUtils.setField(dbValidator, "environment", resolvedProdEnv);
-            ReflectionTestUtils.setField(dbValidator, "datasourceUrl", resolvedProdEnv.getProperty("spring.datasource.url", ""));
-            ReflectionTestUtils.setField(dbValidator, "datasourceUsername", resolvedProdEnv.getProperty("spring.datasource.username", ""));
-            ReflectionTestUtils.setField(dbValidator, "datasourcePassword", resolvedProdEnv.getProperty("spring.datasource.password", ""));
-            ReflectionTestUtils.setField(dbValidator, "ddlAuto", resolvedProdEnv.getProperty("spring.jpa.hibernate.ddl-auto", "validate"));
+            ReflectionTestUtils.setField(dbValidator, "mongoUri", resolvedProdEnv.getProperty("spring.data.mongodb.uri", ""));
             assertThrows(IllegalStateException.class, dbValidator::validateConfiguration);
 
             JwtService prodJwtService = new JwtService();

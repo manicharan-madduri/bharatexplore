@@ -12,30 +12,19 @@ import java.util.Arrays;
 import java.util.Locale;
 
 /**
- * Validates database credential safety, transport security, and Hibernate schema-management
- * settings at application startup.
+ * Validates MongoDB connection URI safety and transport security at application startup.
  *
  * <p>When a production profile ({@code prod} or {@code production}) is active, this validator
- * fails fast if database credentials are missing, if the MySQL {@code root} account is used,
- * if SSL is explicitly disabled in the JDBC URL, or if a destructive/mutable
- * {@code spring.jpa.hibernate.ddl-auto} mode is configured.</p>
+ * fails fast if {@code spring.data.mongodb.uri} is missing, does not use a valid MongoDB URI
+ * scheme, points to a localhost loop-back host, or explicitly disables TLS/SSL.</p>
  */
 @Component
 public class DatabaseStartupValidator {
 
     private static final Logger logger = LoggerFactory.getLogger(DatabaseStartupValidator.class);
 
-    @Value("${spring.datasource.url:}")
-    private String datasourceUrl;
-
-    @Value("${spring.datasource.username:}")
-    private String datasourceUsername;
-
-    @Value("${spring.datasource.password:}")
-    private String datasourcePassword;
-
-    @Value("${spring.jpa.hibernate.ddl-auto:validate}")
-    private String ddlAuto;
+    @Value("${spring.data.mongodb.uri:}")
+    private String mongoUri;
 
     @Autowired(required = false)
     private Environment environment;
@@ -48,56 +37,38 @@ public class DatabaseStartupValidator {
                     .anyMatch(p -> "prod".equalsIgnoreCase(p) || "production".equalsIgnoreCase(p));
         }
 
-        String normalizedDdl = ddlAuto != null ? ddlAuto.trim().toLowerCase(Locale.ROOT) : "";
-        if ("create".equals(normalizedDdl) || "create-drop".equals(normalizedDdl)) {
+        if (mongoUri == null || mongoUri.isBlank()) {
             throw new IllegalStateException(
-                    "Destructive spring.jpa.hibernate.ddl-auto mode '" + normalizedDdl +
-                    "' is prohibited to protect existing tourism database records."
+                    "MongoDB connection URI is not configured. Set MONGODB_URI (or SPRING_DATA_MONGODB_URI)."
+            );
+        }
+
+        String trimmedUri = mongoUri.trim();
+        String lowerUri = trimmedUri.toLowerCase(Locale.ROOT);
+        if (!lowerUri.startsWith("mongodb://") && !lowerUri.startsWith("mongodb+srv://")) {
+            throw new IllegalStateException(
+                    "Invalid MongoDB connection URI scheme. Expected 'mongodb://' or 'mongodb+srv://'."
             );
         }
 
         if (!isProdProfile) {
-            logger.debug("Database configuration validated for local/development profile (ddl-auto={}).", normalizedDdl);
+            logger.debug("MongoDB configuration validated for local/development profile.");
             return;
         }
 
-        if (datasourceUrl == null || datasourceUrl.isBlank()) {
+        if (lowerUri.contains("@localhost") || lowerUri.contains("://localhost")
+                || lowerUri.contains("@127.0.0.1") || lowerUri.contains("://127.0.0.1")) {
             throw new IllegalStateException(
-                    "Production database URL is not configured. Set DB_URL or SPRING_DATASOURCE_URL."
+                    "Production profile cannot connect to a local MongoDB host. Configure a cloud cluster via MONGODB_URI."
             );
         }
 
-        if (datasourceUsername == null || datasourceUsername.isBlank()) {
+        if (lowerUri.contains("tls=false") || lowerUri.contains("ssl=false")) {
             throw new IllegalStateException(
-                    "Production database username is not configured. Set DB_USERNAME or SPRING_DATASOURCE_USERNAME."
+                    "Production MongoDB connection must not disable TLS/SSL."
             );
         }
 
-        if ("root".equalsIgnoreCase(datasourceUsername.trim())) {
-            throw new IllegalStateException(
-                    "Production profile cannot use the MySQL 'root' account. Configure a dedicated least-privilege database user via DB_USERNAME."
-            );
-        }
-
-        if (datasourcePassword == null || datasourcePassword.isBlank()) {
-            throw new IllegalStateException(
-                    "Production database password is not configured. Set DB_PASSWORD or SPRING_DATASOURCE_PASSWORD."
-            );
-        }
-
-        String lowerUrl = datasourceUrl.toLowerCase(Locale.ROOT);
-        if (lowerUrl.contains("usessl=false")) {
-            throw new IllegalStateException(
-                    "Production database connection must not disable SSL (useSSL=false)."
-            );
-        }
-
-        if (!"validate".equals(normalizedDdl) && !"none".equals(normalizedDdl)) {
-            throw new IllegalStateException(
-                    "Production profile requires spring.jpa.hibernate.ddl-auto to be 'validate' or 'none' (found '" + normalizedDdl + "')."
-            );
-        }
-
-        logger.info("Production database and schema-validation settings verified (ddl-auto={}).", normalizedDdl);
+        logger.info("Production MongoDB connection settings verified.");
     }
 }

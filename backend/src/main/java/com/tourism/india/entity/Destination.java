@@ -1,77 +1,67 @@
 package com.tourism.india.entity;
 
-import jakarta.persistence.*;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.Transient;
+import org.springframework.data.mongodb.core.index.Indexed;
+import org.springframework.data.mongodb.core.mapping.Document;
+
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
-@Entity
-@Table(name = "destinations")
+@Document(collection = "destinations")
 public class Destination {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "state_id", nullable = false)
-    private State state;
+    @Indexed
+    private Long stateId;
 
-    @Column(nullable = false, length = 150)
-    private String name;
+    private String stateName;
 
-    @Column(nullable = false, unique = true, length = 150)
-    private String slug;
-
-    @Column(name = "state_slug", length = 100)
+    @Indexed
     private String stateSlug;
 
-    @Column(name = "city_or_district", nullable = false, length = 100)
+    @Transient
+    private State state;
+
+    private String name;
+
+    @Indexed(unique = true)
+    private String slug;
+
     private String cityOrDistrict;
 
-    @Column(name = "short_description", length = 500)
     private String shortDescription;
 
-    @Column(name = "full_description", columnDefinition = "TEXT")
     private String fullDescription;
 
-    @Column(nullable = false, length = 50)
+    @Indexed
     private String category; // Historical, Religious, Nature, Wildlife, Beach, Adventure, Cultural, Monument
 
-    @Column(name = "cover_image_url", length = 512)
     private String coverImageUrl;
 
-    @Column(name = "best_time_to_visit", length = 100)
     private String bestTimeToVisit;
 
-    @Column(name = "estimated_visit_duration", length = 50)
     private String estimatedVisitDuration;
 
-    @Column(name = "historical_significance", columnDefinition = "TEXT")
     private String historicalSignificance;
 
-    @Column(name = "main_attractions", columnDefinition = "TEXT")
     private String mainAttractions;
 
-    @Column(name = "travel_tips", columnDefinition = "TEXT")
     private String travelTips;
 
-    @Column(name = "opening_hours", length = 100)
     private String openingHours;
 
-    @Column(name = "entry_fees", length = 200)
     private String entryFees;
 
-    @Column(precision = 10, scale = 7)
     private BigDecimal latitude;
 
-    @Column(precision = 10, scale = 7)
     private BigDecimal longitude;
 
-    @OneToMany(mappedBy = "destination", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<DestinationPhoto> photos = new ArrayList<>();
 
-    @OneToOne(mappedBy = "destination", cascade = CascadeType.ALL, orphanRemoval = true)
     private DestinationRanking ranking;
 
     public Destination() {}
@@ -84,12 +74,33 @@ public class Destination {
         this.id = id;
     }
 
+    public Long getStateId() {
+        return stateId;
+    }
+
+    public void setStateId(Long stateId) {
+        this.stateId = stateId;
+    }
+
+    public String getStateName() {
+        return stateName;
+    }
+
+    public void setStateName(String stateName) {
+        this.stateName = stateName;
+    }
+
     public State getState() {
         return state;
     }
 
     public void setState(State state) {
         this.state = state;
+        if (state != null) {
+            this.stateId = state.getId();
+            this.stateName = state.getName();
+            this.stateSlug = state.getSlug();
+        }
     }
 
     public String getName() {

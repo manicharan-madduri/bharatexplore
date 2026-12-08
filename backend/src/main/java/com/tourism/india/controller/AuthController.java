@@ -8,6 +8,7 @@ import com.tourism.india.repository.PasswordResetTokenRepository;
 import com.tourism.india.repository.UserRepository;
 import com.tourism.india.security.AuthRateLimitService;
 import com.tourism.india.security.JwtService;
+import com.tourism.india.service.SequenceGeneratorService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -25,7 +26,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.net.URLEncoder;
@@ -52,6 +52,7 @@ public class AuthController {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private AuthRateLimitService authRateLimitService;
+    private SequenceGeneratorService sequenceGeneratorService;
 
     @Value("${application.security.jwt.expiration:86400000}")
     private int jwtExpirationMs;
@@ -73,7 +74,16 @@ public class AuthController {
                           PasswordResetTokenRepository tokenRepository,
                           PasswordEncoder passwordEncoder,
                           JwtService jwtService) {
-        this(authenticationManager, userRepository, tokenRepository, passwordEncoder, jwtService, new AuthRateLimitService());
+        this(authenticationManager, userRepository, tokenRepository, passwordEncoder, jwtService, new AuthRateLimitService(), null);
+    }
+
+    public AuthController(AuthenticationManager authenticationManager,
+                          UserRepository userRepository,
+                          PasswordResetTokenRepository tokenRepository,
+                          PasswordEncoder passwordEncoder,
+                          JwtService jwtService,
+                          AuthRateLimitService authRateLimitService) {
+        this(authenticationManager, userRepository, tokenRepository, passwordEncoder, jwtService, authRateLimitService, null);
     }
 
     @Autowired
@@ -82,13 +92,15 @@ public class AuthController {
                           PasswordResetTokenRepository tokenRepository,
                           PasswordEncoder passwordEncoder,
                           JwtService jwtService,
-                          AuthRateLimitService authRateLimitService) {
+                          AuthRateLimitService authRateLimitService,
+                          @Autowired(required = false) SequenceGeneratorService sequenceGeneratorService) {
         this.authenticationManager = authenticationManager;
         this.userRepository = userRepository;
         this.tokenRepository = tokenRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.authRateLimitService = authRateLimitService != null ? authRateLimitService : new AuthRateLimitService();
+        this.sequenceGeneratorService = sequenceGeneratorService;
     }
 
     public static String normalizePhoneNumber(String rawPhone) {
@@ -133,7 +145,6 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    @Transactional
     public ResponseEntity<ApiResponse<AuthResponse>> register(
             @Valid @RequestBody RegisterRequest request,
             HttpServletRequest httpRequest,
@@ -172,6 +183,9 @@ public class AuthController {
                 normalizedPhone,
                 Role.USER
         );
+        if (sequenceGeneratorService != null && user.getId() == null) {
+            user.setId(sequenceGeneratorService.generateSequence(SequenceGeneratorService.USERS_SEQUENCE));
+        }
 
         userRepository.save(user);
 
@@ -248,7 +262,6 @@ public class AuthController {
     }
 
     @PostMapping("/forgot-password")
-    @Transactional
     public ResponseEntity<ApiResponse<Void>> forgotPassword(
             @Valid @RequestBody ForgotPasswordRequest request,
             HttpServletRequest httpRequest) {
@@ -258,14 +271,14 @@ public class AuthController {
             return rateLimited;
         }
 
-        Optional<User> userOpt = userRepository.findByEmail(request.getEmail().trim());
+        Optional<User> userOpt = userRepository.findByEmail(request.getEmail().trim().toLowerCase());
         
         // We always return success to prevent email enumeration attacks
         if (userOpt.isPresent()) {
             User user = userOpt.get();
             
             // Delete any existing tokens for this user
-            tokenRepository.deleteByUser(user);
+            tokenRepository.deleteByUserId(user.getId());
 
             // Generate raw token
             String rawToken = UUID.randomUUID().toString();
@@ -277,6 +290,9 @@ public class AuthController {
                     user,
                     LocalDateTime.now().plusHours(1)
             );
+            if (sequenceGeneratorService != null && resetToken.getId() == null) {
+                resetToken.setId(sequenceGeneratorService.generateSequence(SequenceGeneratorService.PASSWORD_RESET_TOKENS_SEQUENCE));
+            }
             tokenRepository.save(resetToken);
 
             if (logResetLinkInDev) {
@@ -298,7 +314,6 @@ public class AuthController {
     }
 
     @PostMapping("/reset-password")
-    @Transactional
     public ResponseEntity<ApiResponse<Void>> resetPassword(
             @Valid @RequestBody ResetPasswordRequest request,
             HttpServletRequest httpRequest) {
@@ -312,13 +327,13 @@ public class AuthController {
             return ResponseEntity.badRequest().body(ApiResponse.error("Password must be between 8 and 72 characters long"));
         }
 
-        Optional<User> userOpt = userRepository.findByEmail(request.getEmail().trim());
+        Optional<User> userOpt = userRepository.findByEmail(request.getEmail().trim().toLowerCase());
         if (userOpt.isEmpty()) {
             return ResponseEntity.badRequest().body(ApiResponse.error("Invalid token or email"));
         }
 
         User user = userOpt.get();
-        Optional<PasswordResetToken> tokenOpt = tokenRepository.findByUser(user);
+        Optional<PasswordResetToken> tokenOpt = tokenRepository.findByUserId(user.getId());
         
         if (tokenOpt.isEmpty()) {
             return ResponseEntity.badRequest().body(ApiResponse.error("Invalid or expired token"));

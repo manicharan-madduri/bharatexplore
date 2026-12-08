@@ -16,7 +16,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -57,7 +56,6 @@ public class AccountController {
     }
 
     @PutMapping("/update")
-    @Transactional
     public ResponseEntity<ApiResponse<UserDto>> updateProfile(
             @Valid @RequestBody UpdateProfileRequest request,
             @AuthenticationPrincipal User user,
@@ -101,7 +99,6 @@ public class AccountController {
     }
 
     @PutMapping("/change-password")
-    @Transactional
     public ResponseEntity<ApiResponse<Void>> changePassword(
             @Valid @RequestBody ChangePasswordRequest request,
             @AuthenticationPrincipal User user,
@@ -137,7 +134,6 @@ public class AccountController {
     }
 
     @PostMapping("/deactivate")
-    @Transactional
     public ResponseEntity<ApiResponse<Void>> deactivateAccount(
             @RequestBody(required = false) ChangePasswordRequest request,
             @AuthenticationPrincipal User user,
@@ -168,7 +164,6 @@ public class AccountController {
     }
 
     @DeleteMapping("/delete")
-    @Transactional
     public ResponseEntity<ApiResponse<Void>> deleteAccount(
             @RequestBody(required = false) ChangePasswordRequest request,
             @AuthenticationPrincipal User user,
@@ -190,7 +185,7 @@ public class AccountController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiResponse.error("Incorrect password"));
         }
 
-        tokenRepository.deleteByUser(user);
+        tokenRepository.deleteByUserId(user.getId());
         userRepository.delete(user);
         
         clearJwtCookie(response);

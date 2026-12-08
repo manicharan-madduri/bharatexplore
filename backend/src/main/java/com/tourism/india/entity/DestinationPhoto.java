@@ -1,29 +1,20 @@
 package com.tourism.india.entity;
 
-import jakarta.persistence.*;
+import org.springframework.data.annotation.Transient;
 
-@Entity
-@Table(name = "destination_photos")
 public class DestinationPhoto {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "destination_id", nullable = false)
+    @Transient
     private Destination destination;
 
-    @Column(name = "image_url", nullable = false, length = 512)
     private String imageUrl;
 
-    @Column(name = "alt_text", length = 255)
     private String altText;
 
-    @Column(name = "display_order")
     private Integer displayOrder;
 
-    @Column(name = "source_url", length = 512)
     private String sourceUrl;
 
     public DestinationPhoto() {}

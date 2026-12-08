@@ -1,49 +1,35 @@
 package com.tourism.india.entity;
 
-import jakarta.persistence.*;
+import org.springframework.data.annotation.Transient;
+
 import java.time.LocalDate;
 
-@Entity
-@Table(name = "destination_rankings")
 public class DestinationRanking {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "destination_id", nullable = false, unique = true)
+    @Transient
     private Destination destination;
 
-    @Column(name = "rank_position", nullable = false)
     private Integer rankPosition;
 
-    @Column(name = "reporting_year", nullable = false)
     private Integer reportingYear;
 
-    @Column(name = "visitor_count")
     private Long visitorCount;
 
-    @Column(name = "visitor_count_type", length = 50)
     private String visitorCountType; // DOMESTIC, FOREIGN, TOTAL, ESTIMATED
 
-    @Column(name = "source_organization", length = 255)
     private String sourceOrganization;
 
-    @Column(name = "source_title", length = 255)
     private String sourceTitle;
 
-    @Column(name = "source_url", length = 512)
     private String sourceUrl;
 
-    @Column(name = "publication_date")
     private LocalDate publicationDate;
 
-    @Column(name = "last_verified_at")
     private LocalDate lastVerifiedAt;
 
-    @Column(name = "verification_status", nullable = false, length = 50)
-    private String verificationStatus; // VERIFIED, UNVERIFIED_POPULAR
+    private String verificationStatus; // VERIFIED, UNRESOLVED
 
     public DestinationRanking() {}
 

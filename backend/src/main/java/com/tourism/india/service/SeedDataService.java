@@ -10,7 +10,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -24,14 +23,17 @@ public class SeedDataService implements CommandLineRunner {
 
     private final StateRepository stateRepository;
     private final DestinationRepository destinationRepository;
+    private final SequenceGeneratorService sequenceGeneratorService;
 
-    public SeedDataService(StateRepository stateRepository, DestinationRepository destinationRepository) {
+    public SeedDataService(StateRepository stateRepository,
+                           DestinationRepository destinationRepository,
+                           SequenceGeneratorService sequenceGeneratorService) {
         this.stateRepository = stateRepository;
         this.destinationRepository = destinationRepository;
+        this.sequenceGeneratorService = sequenceGeneratorService;
     }
 
     @Override
-    @Transactional
     public void run(String... args) throws Exception {
         if (destinationRepository.count() >= 720) {
             logger.info("Database already initialized with all 720 verified destination seeds across 36 States & UTs. Skipping seeding.");
@@ -6864,6 +6866,8 @@ public class SeedDataService implements CommandLineRunner {
                               String shortDesc, String fullDesc, String imageUrl, String bestTime) {
         return stateRepository.findBySlug(slug).orElseGet(() -> {
             State state = new State(name, slug, type, region, capital, shortDesc, fullDesc, imageUrl, bestTime);
+            state.setId(sequenceGeneratorService.generateSequence(SequenceGeneratorService.STATES_SEQUENCE));
+            state.setDestinationCount(20);
             return stateRepository.save(state);
         });
     }
@@ -6876,6 +6880,9 @@ public class SeedDataService implements CommandLineRunner {
                                           int rank, int year, Long visitors, String visitorType,
                                           String sourceOrg, String sourceTitle, String sourceUrl, String status) {
         Destination dest = destinationRepository.findBySlug(slug).orElseGet(Destination::new);
+        if (dest.getId() == null) {
+            dest.setId(sequenceGeneratorService.generateSequence(SequenceGeneratorService.DESTINATIONS_SEQUENCE));
+        }
         dest.setState(state);
         dest.setStateSlug(state.getSlug());
         dest.setName(name);
@@ -6895,13 +6902,11 @@ public class SeedDataService implements CommandLineRunner {
         dest.setLatitude(lat);
         dest.setLongitude(lng);
 
-        Destination savedDest = destinationRepository.save(dest);
-
         // Add or update verified primary photo (no generic stock placeholders)
-        List<DestinationPhoto> photos = savedDest.getPhotos();
+        List<DestinationPhoto> photos = dest.getPhotos();
         if (photos == null) {
             photos = new ArrayList<>();
-            savedDest.setPhotos(photos);
+            dest.setPhotos(photos);
         }
         photos.removeIf(p -> p.getDisplayOrder() != null && p.getDisplayOrder() > 1
                 && p.getImageUrl() != null && p.getImageUrl().contains("images.unsplash.com"));
@@ -6910,7 +6915,9 @@ public class SeedDataService implements CommandLineRunner {
                 .findFirst()
                 .orElse(null);
         if (primaryPhoto == null) {
-            photos.add(new DestinationPhoto(savedDest, imageUrl, name + " Main View", 1, sourceUrl));
+            DestinationPhoto newPhoto = new DestinationPhoto(dest, imageUrl, name + " Main View", 1, sourceUrl);
+            newPhoto.setId(dest.getId());
+            photos.add(newPhoto);
         } else {
             primaryPhoto.setImageUrl(imageUrl);
             primaryPhoto.setSourceUrl(sourceUrl);
@@ -6921,10 +6928,11 @@ public class SeedDataService implements CommandLineRunner {
         }
 
         // Add or update ranking info
-        DestinationRanking ranking = savedDest.getRanking();
+        DestinationRanking ranking = dest.getRanking();
         if (ranking == null) {
             ranking = new DestinationRanking();
-            ranking.setDestination(savedDest);
+            ranking.setId(dest.getId());
+            ranking.setDestination(dest);
         }
         ranking.setRankPosition(rank);
         ranking.setReportingYear(year);
@@ -6936,9 +6944,9 @@ public class SeedDataService implements CommandLineRunner {
         ranking.setPublicationDate(LocalDate.of(year, 6, 15));
         ranking.setLastVerifiedAt(LocalDate.of(2025, 1, 10));
         ranking.setVerificationStatus(status);
-        savedDest.setRanking(ranking);
+        dest.setRanking(ranking);
 
-        return destinationRepository.save(savedDest);
+        return destinationRepository.save(dest);
     }
 }
 

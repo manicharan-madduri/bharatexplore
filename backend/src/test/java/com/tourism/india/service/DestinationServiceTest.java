@@ -6,8 +6,6 @@ import com.tourism.india.entity.Destination;
 import com.tourism.india.entity.DestinationRanking;
 import com.tourism.india.entity.State;
 import com.tourism.india.exception.ResourceNotFoundException;
-import com.tourism.india.repository.DestinationPhotoRepository;
-import com.tourism.india.repository.DestinationRankingRepository;
 import com.tourism.india.repository.DestinationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,12 +27,6 @@ class DestinationServiceTest {
 
     @Mock
     private DestinationRepository destinationRepository;
-
-    @Mock
-    private DestinationPhotoRepository photoRepository;
-
-    @Mock
-    private DestinationRankingRepository rankingRepository;
 
     @InjectMocks
     private DestinationService destinationService;

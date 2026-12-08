@@ -7,14 +7,12 @@ import com.tourism.india.entity.State;
 import com.tourism.india.exception.ResourceNotFoundException;
 import com.tourism.india.repository.StateRepository;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
-@Transactional(readOnly = true)
 public class StateService {
 
     private static final Map<String, String> SLUG_ALIASES = Map.ofEntries(
@@ -78,9 +76,9 @@ public class StateService {
         detailDTO.setFullDescription(state.getFullDescription());
         detailDTO.setCoverImageUrl(state.getCoverImageUrl());
         detailDTO.setBestTimeToVisit(state.getBestTimeToVisit());
-        detailDTO.setDestinationCount(state.getDestinations().size());
 
         List<DestinationDTO> topDestinations = destinationService.getTopDestinationsByState(state.getSlug());
+        detailDTO.setDestinationCount(topDestinations != null ? topDestinations.size() : state.getDestinationCount());
         detailDTO.setDestinations(topDestinations);
 
         return detailDTO;
@@ -97,7 +95,7 @@ public class StateService {
         dto.setShortDescription(state.getShortDescription());
         dto.setCoverImageUrl(state.getCoverImageUrl());
         dto.setBestTimeToVisit(state.getBestTimeToVisit());
-        dto.setDestinationCount(state.getDestinations() != null ? state.getDestinations().size() : 0);
+        dto.setDestinationCount(state.getDestinationCount());
         return dto;
     }
 }

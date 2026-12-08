@@ -5,18 +5,16 @@ import com.tourism.india.entity.Destination;
 import com.tourism.india.entity.DestinationPhoto;
 import com.tourism.india.entity.DestinationRanking;
 import com.tourism.india.exception.ResourceNotFoundException;
-import com.tourism.india.repository.DestinationPhotoRepository;
-import com.tourism.india.repository.DestinationRankingRepository;
 import com.tourism.india.repository.DestinationRepository;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
-@Transactional(readOnly = true)
 public class DestinationService {
 
     private static final Map<String, List<String>> CATEGORY_GROUPS = Map.of(
@@ -62,15 +60,9 @@ public class DestinationService {
     );
 
     private final DestinationRepository destinationRepository;
-    private final DestinationPhotoRepository photoRepository;
-    private final DestinationRankingRepository rankingRepository;
 
-    public DestinationService(DestinationRepository destinationRepository,
-                              DestinationPhotoRepository photoRepository,
-                              DestinationRankingRepository rankingRepository) {
+    public DestinationService(DestinationRepository destinationRepository) {
         this.destinationRepository = destinationRepository;
-        this.photoRepository = photoRepository;
-        this.rankingRepository = rankingRepository;
     }
 
     public static List<String> expandCategoryGroup(String category) {
@@ -100,18 +92,26 @@ public class DestinationService {
     }
 
     public List<PhotoDTO> getPhotosByDestinationId(Long destinationId) {
-        if (!destinationRepository.existsById(destinationId)) {
-            throw new ResourceNotFoundException("Destination", "id", destinationId);
+        Destination destination = destinationRepository.findById(destinationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Destination", "id", destinationId));
+        List<DestinationPhoto> photos = destination.getPhotos();
+        if (photos == null || photos.isEmpty()) {
+            return Collections.emptyList();
         }
-        return photoRepository.findByDestinationIdOrderByDisplayOrderAsc(destinationId).stream()
+        return photos.stream()
+                .sorted(Comparator.comparing(DestinationPhoto::getDisplayOrder, Comparator.nullsLast(Comparator.naturalOrder())))
                 .map(this::mapToPhotoDTO)
                 .collect(Collectors.toList());
     }
 
     public RankingDTO getRankingByDestinationId(Long destinationId) {
-        DestinationRanking ranking = rankingRepository.findByDestinationId(destinationId)
+        Destination destination = destinationRepository.findById(destinationId)
                 .orElseThrow(() -> new ResourceNotFoundException("DestinationRanking", "destinationId", destinationId));
-        return mapToRankingDTO(ranking);
+        DestinationRanking ranking = destination.getRanking();
+        if (ranking == null) {
+            throw new ResourceNotFoundException("DestinationRanking", "destinationId", destinationId);
+        }
+        return mapToRankingDTO(ranking, destination.getId());
     }
 
     public List<DestinationDTO> searchAndFilterDestinations(String query, String stateSlug, String category, String sort) {
@@ -152,6 +152,9 @@ public class DestinationService {
         if (destination.getState() != null) {
             dto.setStateName(destination.getState().getName());
             dto.setStateSlug(destination.getState().getSlug());
+        } else {
+            dto.setStateName(destination.getStateName());
+            dto.setStateSlug(destination.getStateSlug());
         }
         dto.setCityOrDistrict(destination.getCityOrDistrict());
         dto.setShortDescription(destination.getShortDescription());
@@ -175,6 +178,9 @@ public class DestinationService {
         if (destination.getState() != null) {
             dto.setStateName(destination.getState().getName());
             dto.setStateSlug(destination.getState().getSlug());
+        } else {
+            dto.setStateName(destination.getStateName());
+            dto.setStateSlug(destination.getStateSlug());
         }
         dto.setCityOrDistrict(destination.getCityOrDistrict());
         dto.setShortDescription(destination.getShortDescription());
@@ -195,11 +201,14 @@ public class DestinationService {
             dto.setRankPosition(destination.getRanking().getRankPosition());
             dto.setReportingYear(destination.getRanking().getReportingYear());
             dto.setVerificationStatus(destination.getRanking().getVerificationStatus());
-            dto.setRankingInfo(mapToRankingDTO(destination.getRanking()));
+            dto.setRankingInfo(mapToRankingDTO(destination.getRanking(), destination.getId()));
         }
 
         if (destination.getPhotos() != null && !destination.getPhotos().isEmpty()) {
-            dto.setPhotos(destination.getPhotos().stream().map(this::mapToPhotoDTO).collect(Collectors.toList()));
+            dto.setPhotos(destination.getPhotos().stream()
+                    .sorted(Comparator.comparing(DestinationPhoto::getDisplayOrder, Comparator.nullsLast(Comparator.naturalOrder())))
+                    .map(this::mapToPhotoDTO)
+                    .collect(Collectors.toList()));
         }
 
         return dto;
@@ -216,10 +225,16 @@ public class DestinationService {
     }
 
     public RankingDTO mapToRankingDTO(DestinationRanking ranking) {
+        return mapToRankingDTO(ranking, null);
+    }
+
+    private RankingDTO mapToRankingDTO(DestinationRanking ranking, Long fallbackDestinationId) {
         RankingDTO dto = new RankingDTO();
         dto.setId(ranking.getId());
         if (ranking.getDestination() != null) {
             dto.setDestinationId(ranking.getDestination().getId());
+        } else {
+            dto.setDestinationId(fallbackDestinationId);
         }
         dto.setRankPosition(ranking.getRankPosition());
         dto.setReportingYear(ranking.getReportingYear());

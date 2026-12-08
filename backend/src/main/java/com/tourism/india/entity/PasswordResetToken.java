@@ -1,24 +1,26 @@
 package com.tourism.india.entity;
 
-import jakarta.persistence.*;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.Transient;
+import org.springframework.data.mongodb.core.index.Indexed;
+import org.springframework.data.mongodb.core.mapping.Document;
+
 import java.time.LocalDateTime;
 
-@Entity
-@Table(name = "password_reset_tokens")
+@Document(collection = "password_reset_tokens")
 public class PasswordResetToken {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "hashed_token", nullable = false, length = 255)
     private String hashedToken;
 
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id", nullable = false)
+    @Indexed(unique = true)
+    private Long userId;
+
+    @Transient
     private User user;
 
-    @Column(name = "expiry_date", nullable = false)
     private LocalDateTime expiryDate;
 
     public PasswordResetToken() {}
@@ -26,6 +28,7 @@ public class PasswordResetToken {
     public PasswordResetToken(String hashedToken, User user, LocalDateTime expiryDate) {
         this.hashedToken = hashedToken;
         this.user = user;
+        this.userId = user != null ? user.getId() : null;
         this.expiryDate = expiryDate;
     }
 
@@ -45,12 +48,21 @@ public class PasswordResetToken {
         this.hashedToken = hashedToken;
     }
 
+    public Long getUserId() {
+        return userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
+    }
+
     public User getUser() {
         return user;
     }
 
     public void setUser(User user) {
         this.user = user;
+        this.userId = user != null ? user.getId() : null;
     }
 
     public LocalDateTime getExpiryDate() {

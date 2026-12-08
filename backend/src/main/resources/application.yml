@@ -4,23 +4,11 @@ spring:
   profiles:
     default: dev
 
-  # Base database & JPA settings (profile-specific blocks below configure dev vs prod defaults)
-  datasource:
-    url: ${SPRING_DATASOURCE_URL:${DB_URL:}}
-    username: ${SPRING_DATASOURCE_USERNAME:${DB_USERNAME:}}
-    password: ${SPRING_DATASOURCE_PASSWORD:${DB_PASSWORD:}}
-    driver-class-name: com.mysql.cj.jdbc.Driver
-
-  jpa:
-    open-in-view: false
-    database-platform: org.hibernate.dialect.MySQLDialect
-    hibernate:
-      ddl-auto: ${SPRING_JPA_DDL_AUTO:validate}
-    show-sql: false
-    properties:
-      hibernate:
-        format_sql: true
-        dialect: org.hibernate.dialect.MySQLDialect
+  # Base MongoDB settings (profile-specific blocks below configure dev vs prod behavior)
+  data:
+    mongodb:
+      uri: ${SPRING_DATA_MONGODB_URI:${MONGODB_URI:}}
+      auto-index-creation: true
 
 server:
   port: ${PORT:8082}
@@ -61,19 +49,15 @@ application:
 
 ---
 # Explicit local development profile (active by default when SPRING_PROFILES_ACTIVE is not set)
-# Machine-specific local credentials and dev JWT signing key are loaded from git-ignored application-local.yml
+# Machine-specific MongoDB URI and dev JWT signing key are loaded from git-ignored application-local.yml
 spring:
   config:
     activate:
       on-profile: dev
     import: optional:classpath:application-local.yml
-  datasource:
-    url: ${SPRING_DATASOURCE_URL:${DB_URL:jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:tourismdb}?useSSL=${DB_USE_SSL:false}&serverTimezone=UTC&allowPublicKeyRetrieval=${DB_ALLOW_PUBLIC_KEY_RETRIEVAL:true}&createDatabaseIfNotExist=${DB_CREATE_IF_NOT_EXIST:true}}}
-    username: ${SPRING_DATASOURCE_USERNAME:${DB_USERNAME:}}
-    password: ${SPRING_DATASOURCE_PASSWORD:${DB_PASSWORD:}}
-  jpa:
-    hibernate:
-      ddl-auto: ${SPRING_JPA_DDL_AUTO:update}
+  data:
+    mongodb:
+      uri: ${SPRING_DATA_MONGODB_URI:${MONGODB_URI:}}
 
 application:
   security:
@@ -84,22 +68,14 @@ application:
       log-link-in-dev: ${PASSWORD_RESET_LOG_LINK_IN_DEV:${APP_LOG_RESET_LINK_IN_DEV:true}}
 
 ---
-# Production profile: requires explicit non-root DB credentials & JWT_SECRET_KEY, enables SSL & Secure cookies, enforces ddl-auto=validate, and disables reset-link console logging
+# Production profile: requires explicit cloud MONGODB_URI & JWT_SECRET_KEY, enables Secure cookies, disables Swagger docs & reset-link console logging
 spring:
   config:
     activate:
       on-profile: prod,production
-  datasource:
-    url: ${SPRING_DATASOURCE_URL:${DB_URL:jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:tourismdb}?useSSL=${DB_USE_SSL:true}&requireSSL=${DB_REQUIRE_SSL:true}&verifyServerCertificate=${DB_VERIFY_SERVER_CERT:false}&serverTimezone=UTC&allowPublicKeyRetrieval=${DB_ALLOW_PUBLIC_KEY_RETRIEVAL:true}&createDatabaseIfNotExist=false}}
-    username: ${SPRING_DATASOURCE_USERNAME:${DB_USERNAME:}}
-    password: ${SPRING_DATASOURCE_PASSWORD:${DB_PASSWORD:}}
-    hikari:
-      maximum-pool-size: ${DB_POOL_SIZE:5}
-      minimum-idle: 1
-      connection-timeout: 20000
-  jpa:
-    hibernate:
-      ddl-auto: ${SPRING_JPA_DDL_AUTO:validate}
+  data:
+    mongodb:
+      uri: ${SPRING_DATA_MONGODB_URI:${MONGODB_URI:}}
 
 springdoc:
   api-docs:
@@ -114,6 +90,3 @@ application:
       cookie-secure: ${JWT_COOKIE_SECURE:true}
     password-reset:
       log-link-in-dev: false
-
-
-
